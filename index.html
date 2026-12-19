@@ -69,6 +69,25 @@
   </section>
 
   <section>
+    <h2>3b &middot; Product model (sidebar panel)</h2>
+    <div class="body">
+      <div id="pmStatus">Waiting for a "parameters" message from Tacton…</div>
+      <pre id="pmParams"></pre>
+      <div class="row" style="margin-top:8px">
+        <div><label>Field name</label><input id="pmField" value="length_att"></div>
+        <div><label>New value</label><input id="pmValue" value="120"></div>
+      </div>
+      <label>Or several fields (JSON, all values as strings)</label>
+      <textarea id="pmMulti" rows="2">{}</textarea>
+      <div style="margin-top:8px">
+        <button id="btnFetch" class="sec">Fetch data</button>
+        <button id="btnCommit">Commit</button>
+        <button id="btnUncommit" class="sec">Uncommit field</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
     <h2>4 &middot; Message log</h2>
     <div class="body"><button class="sec" id="btnClear">Clear</button><pre id="log"></pre></div>
   </section>
@@ -127,6 +146,12 @@
 
   window.addEventListener('message', ev => {
     let d = ev.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch(e){} }
+    if (d && d.type === 'parameters' && Array.isArray(d.parameters)) {
+      $('pmStatus').innerHTML = '<span class="ok">Parameters received</span>' + (d.conflict ? ' <span class="bad">conflict</span>' : '') + (d.error ? ' <span class="bad">error</span>' : '') + (d.readonly ? ' (read-only)' : '');
+      $('pmParams').textContent = d.parameters.map(p => p.name + ' = ' + JSON.stringify(p.value)).join('\n');
+    }
+    if (d && d.error && !d.networkState) log('ERROR', d.error);
     try { if (d && typeof d.networkState === 'string') d = Object.assign({}, d, { networkState: JSON.parse(d.networkState) }); } catch(e){}
     if (d && d.networkState && d.networkState.nodes) {
       const sum = d.networkState.nodes.map(n => n.name + ' ' + JSON.stringify(n.attributes));
@@ -165,6 +190,18 @@
   ]});
   $('btnChange').onclick = () => send({ action: 'changeNode', id: $('changeId').value, attributeValues: attrs() });
   $('btnClear').onclick = () => { $('log').textContent = ''; };
+
+  // Product model protocol (sidebar external panel, Allow Sending Messages = Yes)
+  const sendPM = msg => { log('SEND', msg); window.top.postMessage(msg, '*'); };
+  $('btnFetch').onclick = () => sendPM({ namespace: 'configuration_actions', action: 'fetch_data' });
+  $('btnCommit').onclick = () => {
+    let fields = {};
+    try { fields = JSON.parse($('pmMulti').value || '{}'); } catch(e){ log('ERR','fields JSON invalid'); return; }
+    if (!Object.keys(fields).length) fields[$('pmField').value.trim()] = String($('pmValue').value.trim());
+    sendPM({ namespace: 'configuration_actions', action: 'commit', payload: { fields } });
+  };
+  $('btnUncommit').onclick = () => sendPM({ namespace: 'configuration_actions', action: 'uncommit', payload: { fields: [$('pmField').value.trim()] } });
+  if (!sessionId) setTimeout(() => sendPM({ namespace: 'configuration_actions', action: 'fetch_data' }), 500);
 
   log('INFO', 'Bridge page loaded');
 })();
