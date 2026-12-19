@@ -52,11 +52,14 @@
         <div><label>face_att</label><input id="face" value=""></div>
         <div><label>Qty_Att</label><input id="qty" value="10"></div>
       </div>
+      <label><input type="checkbox" id="useIds" checked style="width:auto"> Translate attribute names to Tacton ids (<span id="mapInfo">model not loaded</span>)</label>
       <label>Extra attributeValues (JSON, merged in)</label>
       <textarea id="extra" rows="2">{}</textarea>
       <div style="margin-top:8px">
         <button id="btnAdd">Add node</button>
         <button id="btnBulk">Bulk add 2 nodes</button>
+        <button id="btnChange" class="sec">Change node (id below)</button>
+        <input id="changeId" placeholder="node id from network state, e.g. Beam_Node-1" style="margin-top:6px">
       </div>
     </div>
   </section>
@@ -74,8 +77,8 @@
   const hashParams = Object.fromEntries(new URLSearchParams(location.hash.replace(/^#/,'')));
   const sessionId = params.sessionId || params.sessionid || hashParams.sessionId || '';
   let tactonOrigin = '';
-  try { tactonOrigin = document.referrer ? new URL(document.referrer).origin : ''; } catch(e){}
-  if (!tactonOrigin && params.baseUrl) tactonOrigin = params.baseUrl.replace(/\/$/,'');
+  if (params.base) tactonOrigin = params.base.replace(/\/$/,'');
+  if (!tactonOrigin) { try { tactonOrigin = document.referrer ? new URL(document.referrer).origin : ''; } catch(e){} }
   if (!tactonOrigin) tactonOrigin = 'https://umh.tactoncpq.com';
 
   const mask = v => v && v.length > 12 ? v.slice(0,6)+'…'+v.slice(-4) : v;
@@ -97,6 +100,7 @@
   // Tacton calls this from the model JS file
   window.registerTactonNetworkModel = function(networkModel){
     window.__model = networkModel;
+    indexModel(networkModel);
     $('modelStatus').innerHTML = '<span class="ok">Model definition received.</span>';
     let summary;
     try {
@@ -118,16 +122,31 @@
   const send = msg => { log('SEND', msg); window.parent.postMessage(msg, '*'); };
 
   window.addEventListener('message', ev => {
-    log('RECV from ' + ev.origin, ev.data);
+    let d = ev.data;
+    try { if (d && typeof d.networkState === 'string') d = Object.assign({}, d, { networkState: JSON.parse(d.networkState) }); } catch(e){}
+    log('RECV from ' + ev.origin, d);
   });
 
+  // Map attribute names to Tacton ids using the model definition (searches the whole model)
+  const nameToId = {};
+  const indexModel = (obj) => {
+    const seen = new Set();
+    const walk = (o) => {
+      if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o);
+      if (o.id && o.name && typeof o.name === 'string') nameToId[o.name] = o.id;
+      for (const v of Object.values(o)) walk(v);
+    };
+    walk(obj);
+    $('mapInfo').textContent = Object.keys(nameToId).length + ' names indexed';
+  };
+  const mapKeys = (a) => { const out = {}; for (const [k,v] of Object.entries(a)) out[nameToId[k] || k] = v; return out; };
   const attrs = () => {
     const a = {};
     if ($('len').value) a.length_att = $('len').value;
     if ($('face').value) a.face_att = $('face').value;
     if ($('qty').value) a.Qty_Att = $('qty').value;
     try { Object.assign(a, JSON.parse($('extra').value || '{}')); } catch(e){ log('ERR','extra JSON invalid'); }
-    return a;
+    return $('useIds').checked ? mapKeys(a) : a;
   };
 
   $('btnState').onclick = () => send({ action: 'getNetworkState' });
@@ -138,6 +157,7 @@
       { action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: attrs() },
       { action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: Object.assign(attrs(), { length_att: '108' }) }
   ]});
+  $('btnChange').onclick = () => send({ action: 'changeNode', id: $('changeId').value, attributeValues: attrs() });
   $('btnClear').onclick = () => { $('log').textContent = ''; };
 
   log('INFO', 'Bridge page loaded');
