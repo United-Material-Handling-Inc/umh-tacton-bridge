@@ -48,11 +48,15 @@
       <button id="btnShow" class="sec">Show side bars</button>
       <div class="row">
         <div><label>Node type</label><input id="nodeType" value="Beam_Node"></div>
-        <div><label>length_att</label><input id="len" value="96"></div>
-        <div><label>face_att</label><input id="face" value=""></div>
-        <div><label>Qty_Att</label><input id="qty" value="10"></div>
+        <div><label>Prefix</label><input id="f_Prefix" value="NB"></div>
+        <div><label>Length (3-digit in)</label><input id="f_Length" value="096"></div>
+        <div><label>Face</label><input id="f_Face" value="40"></div>
+        <div><label>Gauge</label><input id="f_Gauge" value="14"></div>
+        <div><label>Connector</label><input id="f_Connector" value="3P"></div>
+        <div><label>Drop</label><input id="f_Drop" value=""></div>
+        <div><label>Qty</label><input id="f_Qty" value="10"></div>
       </div>
-      <label><input type="checkbox" id="useIds" checked style="width:auto"> Translate attribute names to Tacton ids (<span id="mapInfo">model not loaded</span>)</label>
+      <label><input type="checkbox" id="useIds" style="width:auto"> Translate attribute names to Tacton ids (<span id="mapInfo">model not loaded</span>)</label>
       <label>Extra attributeValues (JSON, merged in)</label>
       <textarea id="extra" rows="2">{}</textarea>
       <div style="margin-top:8px">
@@ -124,6 +128,10 @@
   window.addEventListener('message', ev => {
     let d = ev.data;
     try { if (d && typeof d.networkState === 'string') d = Object.assign({}, d, { networkState: JSON.parse(d.networkState) }); } catch(e){}
+    if (d && d.networkState && d.networkState.nodes) {
+      const sum = d.networkState.nodes.map(n => n.name + ' ' + JSON.stringify(n.attributes));
+      log('SUMMARY', (d.error ? 'ERROR: ' + JSON.stringify(d.error) + '\n' : '') + sum.join('\n'));
+    }
     log('RECV from ' + ev.origin, d);
   });
 
@@ -142,9 +150,7 @@
   const mapKeys = (a) => { const out = {}; for (const [k,v] of Object.entries(a)) out[nameToId[k] || k] = v; return out; };
   const attrs = () => {
     const a = {};
-    if ($('len').value) a.length_att = $('len').value;
-    if ($('face').value) a.face_att = $('face').value;
-    if ($('qty').value) a.Qty_Att = $('qty').value;
+    for (const f of ['Prefix','Length','Face','Gauge','Connector','Drop','Qty']) { const v = $('f_'+f).value.trim(); if (v) a[f] = v; }
     try { Object.assign(a, JSON.parse($('extra').value || '{}')); } catch(e){ log('ERR','extra JSON invalid'); }
     return $('useIds').checked ? mapKeys(a) : a;
   };
@@ -155,7 +161,7 @@
   $('btnAdd').onclick   = () => send({ action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: attrs() });
   $('btnBulk').onclick  = () => send({ action: 'bulk', actions: [
       { action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: attrs() },
-      { action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: Object.assign(attrs(), { length_att: '108' }) }
+      { action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: Object.assign(attrs(), { Length: '108' }) }
   ]});
   $('btnChange').onclick = () => send({ action: 'changeNode', id: $('changeId').value, attributeValues: attrs() });
   $('btnClear').onclick = () => { $('log').textContent = ''; };
