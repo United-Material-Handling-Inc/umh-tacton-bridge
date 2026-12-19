@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UMH AI Rack Builder - Tacton Bridge Test</title>
+<style>
+  :root{--black:#0A0A0A;--red:#C8102E;--ink:#1A1A1A;--dark:#2A2A2A;--mid:#5A5A5A;--light:#F4F4F4;--off:#FAFAFA;--rule:#D9D9D9}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 "Segoe UI",Arial,sans-serif;color:var(--dark);background:#fff}
+  header{background:var(--black);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:10px}
+  header .tri{width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid var(--red)}
+  header h1{font-size:15px;margin:0;font-weight:600}
+  main{padding:14px 16px;display:grid;gap:12px}
+  section{border:1px solid var(--rule);border-radius:6px;background:var(--off)}
+  section h2{margin:0;padding:8px 12px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--red);border-bottom:1px solid var(--rule);background:#fff;border-radius:6px 6px 0 0}
+  .body{padding:10px 12px}
+  button{background:var(--red);color:#fff;border:0;border-radius:4px;padding:7px 12px;font-weight:600;cursor:pointer;margin:0 6px 6px 0}
+  button.sec{background:var(--black)}
+  pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.4 Consolas,monospace;color:var(--ink);max-height:260px;overflow:auto;background:var(--light);padding:8px;border-radius:4px}
+  label{font-size:12px;color:var(--mid);display:block;margin:6px 0 2px}
+  input,textarea{width:100%;padding:6px 8px;border:1px solid var(--rule);border-radius:4px;font:inherit}
+  .row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .ok{color:#1b7a3a;font-weight:600}.bad{color:var(--red);font-weight:600}
+</style>
+</head>
+<body>
+<header><div class="tri"></div><h1>UMH AI Rack Builder &middot; Tacton bridge test</h1></header>
+<main>
+  <section>
+    <h2>1 &middot; What Tacton passed in</h2>
+    <div class="body"><pre id="ctx">loading…</pre></div>
+  </section>
+
+  <section>
+    <h2>2 &middot; System model definition</h2>
+    <div class="body">
+      <div id="modelStatus">Waiting for model script…</div>
+      <pre id="model"></pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>3 &middot; Talk to the configuration</h2>
+    <div class="body">
+      <button id="btnState" class="sec">Get network state</button>
+      <button id="btnHide" class="sec">Hide side bars</button>
+      <button id="btnShow" class="sec">Show side bars</button>
+      <div class="row">
+        <div><label>Node type</label><input id="nodeType" value="Beam_Node"></div>
+        <div><label>length_att</label><input id="len" value="96"></div>
+        <div><label>face_att</label><input id="face" value=""></div>
+        <div><label>Qty_Att</label><input id="qty" value="10"></div>
+      </div>
+      <label>Extra attributeValues (JSON, merged in)</label>
+      <textarea id="extra" rows="2">{}</textarea>
+      <div style="margin-top:8px">
+        <button id="btnAdd">Add node</button>
+        <button id="btnBulk">Bulk add 2 nodes</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>4 &middot; Message log</h2>
+    <div class="body"><button class="sec" id="btnClear">Clear</button><pre id="log"></pre></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const params = Object.fromEntries(new URLSearchParams(location.search));
+  const hashParams = Object.fromEntries(new URLSearchParams(location.hash.replace(/^#/,'')));
+  const sessionId = params.sessionId || params.sessionid || hashParams.sessionId || '';
+  let tactonOrigin = '';
+  try { tactonOrigin = document.referrer ? new URL(document.referrer).origin : ''; } catch(e){}
+  if (!tactonOrigin && params.baseUrl) tactonOrigin = params.baseUrl.replace(/\/$/,'');
+  if (!tactonOrigin) tactonOrigin = 'https://umh.tactoncpq.com';
+
+  const mask = v => v && v.length > 12 ? v.slice(0,6)+'…'+v.slice(-4) : v;
+  const shown = {};
+  for (const [k,v] of Object.entries(params)) shown[k] = /session|token|jwt/i.test(k) ? mask(v) : v;
+  $('ctx').textContent = JSON.stringify({
+    queryParams: shown,
+    hashParamKeys: Object.keys(hashParams),
+    referrerOrigin: tactonOrigin,
+    inIframe: window.self !== window.top,
+    sessionIdPresent: !!sessionId
+  }, null, 2);
+
+  const log = (dir, obj) => {
+    const line = `[${new Date().toLocaleTimeString()}] ${dir} ` + (typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2));
+    $('log').textContent = line + '\n\n' + $('log').textContent;
+  };
+
+  // Tacton calls this from the model JS file
+  window.registerTactonNetworkModel = function(networkModel){
+    window.__model = networkModel;
+    $('modelStatus').innerHTML = '<span class="ok">Model definition received.</span>';
+    let summary;
+    try {
+      summary = JSON.stringify(networkModel, (k,v) => (Array.isArray(v) && v.length > 40) ? v.slice(0,40).concat(['…'+(v.length-40)+' more']) : v, 2);
+    } catch(e){ summary = String(networkModel); }
+    $('model').textContent = summary.slice(0, 20000);
+    log('MODEL', 'registerTactonNetworkModel called');
+  };
+
+  if (sessionId) {
+    const s = document.createElement('script');
+    s.src = tactonOrigin + '/api/external/getNetworkConfigurationModelJS?sessionId=' + encodeURIComponent(sessionId);
+    s.onerror = () => { $('modelStatus').innerHTML = '<span class="bad">Could not load model script from '+tactonOrigin+'.</span>'; log('ERR','model script failed to load'); };
+    document.head.appendChild(s);
+  } else {
+    $('modelStatus').innerHTML = '<span class="bad">No sessionId in URL. Is the step set to Launch External App?</span>';
+  }
+
+  const send = msg => { log('SEND', msg); window.parent.postMessage(msg, '*'); };
+
+  window.addEventListener('message', ev => {
+    log('RECV from ' + ev.origin, ev.data);
+  });
+
+  const attrs = () => {
+    const a = {};
+    if ($('len').value) a.length_att = $('len').value;
+    if ($('face').value) a.face_att = $('face').value;
+    if ($('qty').value) a.Qty_Att = $('qty').value;
+    try { Object.assign(a, JSON.parse($('extra').value || '{}')); } catch(e){ log('ERR','extra JSON invalid'); }
+    return a;
+  };
+
+  $('btnState').onclick = () => send({ action: 'getNetworkState' });
+  $('btnHide').onclick  = () => send({ action: 'hideBar', target: 'both' });
+  $('btnShow').onclick  = () => send({ action: 'showBar', target: 'both' });
+  $('btnAdd').onclick   = () => send({ action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: attrs() });
+  $('btnBulk').onclick  = () => send({ action: 'bulk', actions: [
+      { action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: attrs() },
+      { action: 'addNode', nodeTypeName: $('nodeType').value, attributeValues: Object.assign(attrs(), { length_att: '108' }) }
+  ]});
+  $('btnClear').onclick = () => { $('log').textContent = ''; };
+
+  log('INFO', 'Bridge page loaded');
+})();
+</script>
+</body>
+</html>
